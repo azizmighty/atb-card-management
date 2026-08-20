@@ -7,7 +7,7 @@ import {
   INITIAL_CLIENTS, INITIAL_ACCOUNTS, INITIAL_CARDS, INITIAL_MOVEMENTS,
   INITIAL_AUDIT_LOGS, INITIAL_NOTIFICATIONS
 } from '../data/mockData';
-import { apiService } from '../services/api';
+import { apiService, toBackendId, toStorableUrl } from '../services/api';
 
 interface AppContextType {
   currentUser: User | null;
@@ -15,9 +15,9 @@ interface AppContextType {
   switchUserRole: (role: 'ADMIN' | 'AGENT') => void;
   
   users: User[];
-  addUser: (user: Omit<User, 'id'>) => void;
-  updateUser: (id: string, user: Partial<User>) => void;
-  deleteUser: (id: string) => void;
+  addUser: (user: Omit<User, 'id'>) => Promise<void>;
+  updateUser: (id: string, user: Partial<User>) => Promise<void>;
+  deleteUser: (id: string) => Promise<void>;
 
   agencies: Agency[];
   selectedAgencyId: string;
@@ -145,6 +145,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             clientName: card.client ? `${card.client.first_name} ${card.client.last_name}` : card.clientName || 'Client ATB',
             cin: card.client?.cin || card.cin || '00000000',
             accountId: String(card.account_id || card.accountId),
+            accountNumber: card.account?.account_number || card.accountNumber || '',
             cardNumberMasked: card.card_number_masked || card.cardNumberMasked,
             brand: card.brand,
             type: card.type,
@@ -352,14 +353,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setNotifications(prev => [newNotif, ...prev]);
 
     // Async sync with API backend
-    apiService.moveCard(cardId, {
-      to_agency_id: toAgencyId,
-      to_cabinet_id: toCabinetId,
-      to_drawer_id: toDrawerId,
-      to_row: toRow,
-      to_col: toCol,
-      reason: reason || 'Déplacement manuel'
-    });
+    const backendCardId = toBackendId(cardId);
+    if (backendCardId) {
+      apiService.moveCard(backendCardId, {
+        to_agency_id: toBackendId(toAgencyId),
+        to_cabinet_id: toBackendId(toCabinetId),
+        to_drawer_id: toBackendId(toDrawerId),
+        to_row: toRow,
+        to_col: toCol,
+        reason: reason || 'Déplacement manuel'
+      }).catch(e => console.error('[moveCard]', e));
+    }
 
     return true;
   };
@@ -372,7 +376,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addAuditLog('UPDATE', 'Gestion Cartes', `Changement du statut de la carte ${card.cardNumberMasked} pour "${status}"`);
     
     // Async sync with API backend
-    apiService.updateCardStatus(cardId, status);
+    const backendCardId = toBackendId(cardId);
+    if (backendCardId) {
+      apiService.updateCardStatus(backendCardId, status).catch(e => console.error('[updateCardStatus]', e));
+    }
 
     if (status === 'Remise') {
       const newNotif: NotificationItem = {
@@ -387,48 +394,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const addUser = (user: Omit<User, 'id'>) => {
-    const newUser: User = { ...user, id: `usr-${Date.now()}` };
+  // The database is the source of truth: persist first, then reflect the saved row in the UI.
+  const addUser = async (user: Omit<User, 'id'>) => {
+    const saved = await apiService.addUser({
+      username: user.username,
+      password: 'AgentPassword123!', // default password for API user creation
+      first_name: user.firstName,
+      last_name: user.lastName,
+      email: user.email,
+      role_id: user.role === 'ADMIN' ? 1 : 2,
+      agency_id: toBackendId(user.agencyId) ?? 1,
+      status: 'Active',
+      avatar: toStorableUrl(user.avatar)
+    });
+
+    const newUser: User = { ...user, id: String(saved.id) };
     setUsers(prev => [...prev, newUser]);
     addAuditLog('CREATE', 'Gestion Utilisateurs', `Création du nouvel utilisateur ${newUser.username} (${newUser.roleName})`);
-
-    // Async sync with API backend
-    apiService.addUser({
-      username: newUser.username,
-      password: 'AgentPassword123!', // default password for API user creation
-      first_name: newUser.firstName,
-      last_name: newUser.lastName,
-      email: newUser.email,
-      role_id: newUser.role === 'ADMIN' ? 1 : 2,
-      agency_id: 1,
-      status: 'Active',
-      avatar: newUser.avatar
-    });
   };
 
-  const updateUser = (id: string, updated: Partial<User>) => {
-    setUsers(prev => prev.map(u => u.id === id ? { ...u, ...updated } : u));
+  const updateUser = async (id: string, updated: Partial<User>) => {
+    const current = users.find(u => u.id === id);
+    const merged = { ...current, ...updated } as User;
+
+    await apiService.updateUser(toBackendId(id) ?? id, {
+      username: merged.username,
+      first_name: merged.firstName,
+      last_name: merged.lastName,
+      email: merged.email,
+      role_id: merged.role === 'ADMIN' ? 1 : 2,
+      agency_id: toBackendId(merged.agencyId) ?? 1,
+      status: merged.status || 'Active',
+      avatar: toStorableUrl(merged.avatar)
+    });
+
+    setUsers(prev => prev.map(u => u.id === id ? merged : u));
     addAuditLog('UPDATE', 'Gestion Utilisateurs', `Mise à jour des informations de l'utilisateur ID: ${id}`);
-
-    // Async sync with API backend
-    apiService.updateUser(id, {
-      username: updated.username,
-      first_name: updated.firstName,
-      last_name: updated.lastName,
-      email: updated.email,
-      role_id: updated.role === 'ADMIN' ? 1 : 2,
-      agency_id: 1,
-      status: 'Active'
-    });
   };
 
-  const deleteUser = (id: string) => {
+  const deleteUser = async (id: string) => {
     const u = users.find(user => user.id === id);
+
+    await apiService.deleteUser(toBackendId(id) ?? id);
+
     setUsers(prev => prev.filter(user => user.id !== id));
     addAuditLog('DELETE', 'Gestion Utilisateurs', `Suppression de l'utilisateur ${u?.username || id}`);
-
-    // Async sync with API backend
-    apiService.deleteUser(id);
   };
 
   const markNotificationAsRead = (id: string) => {

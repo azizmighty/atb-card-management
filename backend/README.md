@@ -38,21 +38,36 @@ DB_PASSWORD=your_password
 php artisan key:generate
 ```
 
-4. **Run database migrations:**
+4. **Create the database:**
 ```bash
-# First, import the schema.sql to create the database
+# Fresh install (WARNING: drops and recreates every table)
 mysql -u root -p < schema.sql
 
-# Then run migrations (if you want to use Laravel migrations)
-php artisan migrate
+# Database already created with an older version of schema.sql?
+# This one only adds the missing columns/tables and keeps your data:
+mysql -u root -p atb_card_management < schema_upgrade.sql
 ```
+
+In phpMyAdmin: select the `atb_card_management` database, then Import > choose
+`schema_upgrade.sql` (or `schema.sql` for a clean install).
 
 5. **Start the development server:**
 ```bash
 php artisan serve
 ```
 
-The API will be available at `http://localhost:8000`
+The API will be available at `http://localhost:8000`, which is the URL the
+frontend calls. Override it with `VITE_API_BASE_URL` in `frontend/.env` if you
+serve the API elsewhere.
+
+### Nothing is saved in phpMyAdmin?
+
+The frontend now shows the exact backend error in the form instead of failing
+silently. The usual causes are:
+- `php artisan serve` is not running (the form reports "Impossible de joindre le serveur").
+- The database still misses columns the API writes to -> run `schema_upgrade.sql`.
+- `roles`/`agencies` are empty -> a user or client cannot reference them; both
+  schema files seed them.
 
 ## API Endpoints
 

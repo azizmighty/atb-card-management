@@ -10,6 +10,7 @@ USE `atb_card_management`;
 
 -- Disable Foreign Key checks for clean setup
 SET FOREIGN_KEY_CHECKS = 0;
+DROP TABLE IF EXISTS `personal_access_tokens`;
 DROP TABLE IF EXISTS `notifications`;
 DROP TABLE IF EXISTS `audit_logs`;
 DROP TABLE IF EXISTS `movements`;
@@ -73,9 +74,12 @@ CREATE TABLE `users` (
   `email` VARCHAR(150) NOT NULL UNIQUE,
   `role_id` INT UNSIGNED NOT NULL,
   `agency_id` INT UNSIGNED NOT NULL,
-  `status` ENUM('Active', 'Inactive') DEFAULT 'Active',
+  `status` ENUM('Active', 'Inactive', 'Suspended') DEFAULT 'Active',
   `avatar` VARCHAR(255) DEFAULT NULL,
-  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `last_login` TIMESTAMP NULL DEFAULT NULL,
+  `remember_token` VARCHAR(100) DEFAULT NULL,
+  `created_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NULL DEFAULT NULL,
   FOREIGN KEY (`role_id`) REFERENCES `roles` (`id`),
   FOREIGN KEY (`agency_id`) REFERENCES `agencies` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -137,8 +141,11 @@ CREATE TABLE `clients` (
   `phone` VARCHAR(30) NOT NULL,
   `email` VARCHAR(150) NOT NULL,
   `address` VARCHAR(255) NOT NULL,
+  `photo_url` VARCHAR(255) DEFAULT NULL,
   `agency_id` INT UNSIGNED NOT NULL,
-  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `status` ENUM('Actif', 'Inactif', 'En Attente') DEFAULT 'Actif',
+  `created_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NULL DEFAULT NULL,
   FOREIGN KEY (`agency_id`) REFERENCES `agencies` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -163,11 +170,12 @@ CREATE TABLE `cards` (
   `client_id` INT UNSIGNED NOT NULL,
   `account_id` INT UNSIGNED NOT NULL,
   `card_number_masked` VARCHAR(20) NOT NULL,
+  `card_number_hash` VARCHAR(255) NOT NULL,
   `brand` ENUM('VISA', 'MASTERCARD', 'AMEX') NOT NULL,
   `type` VARCHAR(100) NOT NULL, -- Visa Signature, Visa Electron, Visa Classique, Mastercard World, VISA GOLD, etc.
   `category` ENUM('Debit', 'Credit') NOT NULL DEFAULT 'Debit',
-  `issue_date` VARCHAR(10) NOT NULL,
-  `expiry_date` VARCHAR(10) NOT NULL,
+  `issue_date` DATE NOT NULL,
+  `expiry_date` DATE NOT NULL,
   `status` ENUM('En stock', 'À remettre', 'Remise', 'Bloquée', 'Expirée') DEFAULT 'En stock',
   `agency_id` INT UNSIGNED NOT NULL,
   `cabinet_id` INT UNSIGNED NOT NULL,
@@ -175,7 +183,9 @@ CREATE TABLE `cards` (
   `row_letter` CHAR(1) NOT NULL,
   `col_number` INT UNSIGNED NOT NULL,
   `assigned_agent_id` INT UNSIGNED DEFAULT NULL,
-  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `received_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+  `delivered_at` TIMESTAMP NULL DEFAULT NULL,
+  `updated_at` TIMESTAMP NULL DEFAULT NULL,
   FOREIGN KEY (`client_id`) REFERENCES `clients` (`id`),
   FOREIGN KEY (`account_id`) REFERENCES `accounts` (`id`),
   FOREIGN KEY (`agency_id`) REFERENCES `agencies` (`id`),
@@ -190,8 +200,16 @@ CREATE TABLE `cards` (
 CREATE TABLE `movements` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   `card_id` INT UNSIGNED NOT NULL,
-  `from_location` VARCHAR(150) NOT NULL,
-  `to_location` VARCHAR(150) NOT NULL,
+  `from_agency_id` INT UNSIGNED NOT NULL,
+  `to_agency_id` INT UNSIGNED NOT NULL,
+  `from_cabinet_id` INT UNSIGNED NOT NULL,
+  `to_cabinet_id` INT UNSIGNED NOT NULL,
+  `from_drawer_id` INT UNSIGNED NOT NULL,
+  `to_drawer_id` INT UNSIGNED NOT NULL,
+  `from_row` CHAR(1) NOT NULL,
+  `to_row` CHAR(1) NOT NULL,
+  `from_col` INT UNSIGNED NOT NULL,
+  `to_col` INT UNSIGNED NOT NULL,
   `moved_by_user_id` INT UNSIGNED NOT NULL,
   `reason` VARCHAR(255) DEFAULT 'Réorganisation',
   `moved_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -203,6 +221,8 @@ CREATE TABLE `movements` (
 -- -----------------------------------------------------------------------------
 CREATE TABLE `audit_logs` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  `user_id` INT UNSIGNED DEFAULT NULL,
+  `agency_id` INT UNSIGNED DEFAULT NULL,
   `user_name` VARCHAR(150) NOT NULL,
   `role` VARCHAR(50) NOT NULL,
   `action` VARCHAR(50) NOT NULL,
@@ -210,4 +230,34 @@ CREATE TABLE `audit_logs` (
   `details` TEXT NOT NULL,
   `ip_address` VARCHAR(45) NOT NULL,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- 11. Table: notifications
+-- -----------------------------------------------------------------------------
+CREATE TABLE `notifications` (
+  `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  `title` VARCHAR(150) NOT NULL,
+  `message` TEXT NOT NULL,
+  `type` ENUM('info', 'success', 'warning', 'error') DEFAULT 'info',
+  `user_id` INT UNSIGNED DEFAULT NULL,
+  `is_read` TINYINT(1) DEFAULT 0,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- 12. Table: personal_access_tokens (required by Laravel Sanctum for /api/login)
+-- -----------------------------------------------------------------------------
+CREATE TABLE `personal_access_tokens` (
+  `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  `tokenable_type` VARCHAR(255) NOT NULL,
+  `tokenable_id` BIGINT UNSIGNED NOT NULL,
+  `name` VARCHAR(255) NOT NULL,
+  `token` VARCHAR(64) NOT NULL UNIQUE,
+  `abilities` TEXT DEFAULT NULL,
+  `last_used_at` TIMESTAMP NULL DEFAULT NULL,
+  `expires_at` TIMESTAMP NULL DEFAULT NULL,
+  `created_at` TIMESTAMP NULL DEFAULT NULL,
+  `updated_at` TIMESTAMP NULL DEFAULT NULL,
+  KEY `personal_access_tokens_tokenable` (`tokenable_type`, `tokenable_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

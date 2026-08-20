@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Shield, Lock, User as UserIcon, ArrowRight, CheckCircle2, AlertCircle } from 'lucide-react';
 import { apiService } from '../services/api';
+import { RoleCode } from '../types';
 
 interface LoginProps {
   onLoginSuccess: () => void;
@@ -42,7 +43,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
           firstName: u.first_name || u.firstName || 'User',
           lastName: u.last_name || u.lastName || '',
           email: u.email,
-          role: u.role?.code === 'ADMIN' ? 'ADMIN' : 'AGENT' as const,
+          role: (u.role?.code === 'ADMIN' ? 'ADMIN' : 'AGENT') as RoleCode,
           roleName: u.role?.name || (u.role_id === 1 ? 'Administrateur' : 'Agent Guichet'),
           agencyId: String(u.agency_id || 'ag-1'),
           agencyName: u.agency?.name || 'Tunis Centre',

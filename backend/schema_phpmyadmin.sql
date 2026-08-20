@@ -136,8 +136,8 @@ CREATE TABLE IF NOT EXISTS `cards` (
   `account_id` INT UNSIGNED NOT NULL,
   `card_number_masked` VARCHAR(20) NOT NULL, -- e.g., **** **** **** 1234
   `card_number_hash` VARCHAR(255) NOT NULL,
-  `brand` ENUM('VISA', 'MASTERCARD') NOT NULL,
-  `type` ENUM('Classic', 'Gold', 'Platinum', 'Business', 'Standard') NOT NULL,
+  `brand` ENUM('VISA', 'MASTERCARD', 'AMEX') NOT NULL,
+  `type` VARCHAR(100) NOT NULL,
   `category` ENUM('Debit', 'Credit') NOT NULL DEFAULT 'Debit',
   `issue_date` DATE NOT NULL,
   `expiry_date` DATE NOT NULL,
@@ -211,4 +211,21 @@ CREATE TABLE IF NOT EXISTS `notifications` (
   `user_id` INT UNSIGNED DEFAULT NULL,
   `is_read` TINYINT(1) DEFAULT 0,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- Table: personal_access_tokens (Laravel Sanctum, required by /api/login)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `personal_access_tokens` (
+  `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  `tokenable_type` VARCHAR(255) NOT NULL,
+  `tokenable_id` BIGINT UNSIGNED NOT NULL,
+  `name` VARCHAR(255) NOT NULL,
+  `token` VARCHAR(64) NOT NULL UNIQUE,
+  `abilities` TEXT DEFAULT NULL,
+  `last_used_at` TIMESTAMP NULL DEFAULT NULL,
+  `expires_at` TIMESTAMP NULL DEFAULT NULL,
+  `created_at` TIMESTAMP NULL DEFAULT NULL,
+  `updated_at` TIMESTAMP NULL DEFAULT NULL,
+  KEY `personal_access_tokens_tokenable` (`tokenable_type`, `tokenable_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -15,6 +15,8 @@ export const UsersManagement: React.FC = () => {
   const [formRole, setFormRole] = useState<'ADMIN' | 'AGENT'>('AGENT');
   const [formAgencyId, setFormAgencyId] = useState('ag-1');
   const [formAvatar, setFormAvatar] = useState('https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=250');
+  const [submitError, setSubmitError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const handleImageFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -27,23 +29,40 @@ export const UsersManagement: React.FC = () => {
     }
   };
 
-  const handleCreateUser = (e: React.FormEvent) => {
+  const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     const targetAgency = agencies.find(a => a.id === formAgencyId);
-    addUser({
-      username: formUsername,
-      firstName: formFirstName,
-      lastName: formLastName,
-      email: formEmail,
-      role: formRole,
-      roleName: formRole === 'ADMIN' ? 'Administrateur' : 'Agent Guichet',
-      agencyId: formAgencyId,
-      agencyName: targetAgency?.name || 'Tunis Centre',
-      status: 'Active',
-      avatar: formAvatar
-    });
+    setSaving(true);
+    setSubmitError('');
+    try {
+      await addUser({
+        username: formUsername,
+        firstName: formFirstName,
+        lastName: formLastName,
+        email: formEmail,
+        role: formRole,
+        roleName: formRole === 'ADMIN' ? 'Administrateur' : 'Agent Guichet',
+        agencyId: formAgencyId,
+        agencyName: targetAgency?.name || 'Tunis Centre',
+        status: 'Active',
+        avatar: formAvatar
+      });
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Enregistrement impossible.');
+      return;
+    } finally {
+      setSaving(false);
+    }
     setShowAddModal(false);
     resetForm();
+  };
+
+  const handleDeleteUser = async (id: string) => {
+    try {
+      await deleteUser(id);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "La suppression a échoué.");
+    }
   };
 
   const resetForm = () => {
@@ -135,7 +154,7 @@ export const UsersManagement: React.FC = () => {
                       <KeyRound className="w-4 h-4" />
                     </button>
                     <button
-                      onClick={() => deleteUser(u.id)}
+                      onClick={() => handleDeleteUser(u.id)}
                       className="p-1.5 hover:bg-rose-50 rounded text-rose-600"
                       title="Supprimer l'utilisateur"
                     >
@@ -244,6 +263,12 @@ export const UsersManagement: React.FC = () => {
                 </div>
               </div>
 
+              {submitError && (
+                <div className="p-3 bg-rose-50 border border-rose-300 rounded-lg text-rose-700 font-semibold">
+                  Enregistrement en base de données refusé : {submitError}
+                </div>
+              )}
+
               <div className="flex items-center justify-end gap-2 pt-4 border-t">
                 <button
                   type="button"
@@ -254,9 +279,10 @@ export const UsersManagement: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 font-bold text-white bg-atb-burgundy hover:bg-atb-burgundy-hover rounded-lg shadow"
+                  disabled={saving}
+                  className="px-5 py-2 font-bold text-white bg-atb-burgundy hover:bg-atb-burgundy-hover rounded-lg shadow disabled:opacity-60"
                 >
-                  Créer l'agent
+                  {saving ? 'Enregistrement...' : "Créer l'agent"}
                 </button>
               </div>
             </form>
