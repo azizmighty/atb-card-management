@@ -3,7 +3,12 @@ import { useApp } from '../../context/AppContext';
 import { CreditCard, X, CheckCircle2, AlertCircle, MapPin, User } from 'lucide-react';
 import { CardBrand, CardStatus } from '../../types';
 import { ATBCardVisual } from '../common/ATBCardVisual';
-import { apiService } from '../../services/api';
+import { apiService, toBackendId, toSqlDate } from '../../services/api';
+
+const sha256Hex = async (value: string): Promise<string> => {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+};
 
 interface AddCardModalProps {
   onClose: () => void;
@@ -49,6 +54,8 @@ export const AddCardModal: React.FC<AddCardModalProps> = ({ onClose, defaultPosi
 
   // Validation Error State
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
+  const [submitError, setSubmitError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const filteredCabinets = cabinets.filter(c => c.agencyId === agencyId);
   const filteredDrawers = drawers.filter(d => d.cabinetId === cabinetId);
@@ -125,19 +132,56 @@ export const AddCardModal: React.FC<AddCardModalProps> = ({ onClose, defaultPosi
     return Object.keys(errs).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateForm()) return;
 
     const cleanCardNum = cardNumberRaw.replace(/\s+/g, '');
     const maskedNum = `**** **** **** ${cleanCardNum.slice(-4)}`;
 
+    const account = accounts.find(a => a.accountNumber === accountNumberInput.trim());
+    const clientDbId = toBackendId(selectedClientId);
+    const accountDbId = toBackendId(account?.id);
+
+    if (!clientDbId || !accountDbId) {
+      setSubmitError("Le client et son compte RIB doivent d'abord être enregistrés en base de données.");
+      return;
+    }
+
+    setSaving(true);
+    setSubmitError('');
+
+    let savedCard;
+    try {
+      savedCard = await apiService.createCard({
+        client_id: clientDbId,
+        account_id: accountDbId,
+        card_number_masked: maskedNum,
+        card_number_hash: await sha256Hex(cleanCardNum),
+        brand,
+        type: selectedType,
+        category,
+        issue_date: toSqlDate(issueDate),
+        expiry_date: toSqlDate(expiryDate, 'last'),
+        status: 'En stock',
+        agency_id: toBackendId(agencyId),
+        cabinet_id: toBackendId(cabinetId),
+        drawer_id: toBackendId(drawerId),
+        row_letter: rowLetter,
+        col_number: colNumber
+      });
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Enregistrement impossible.');
+      setSaving(false);
+      return;
+    }
+
     const newCard = {
-      id: `crd-${Date.now()}`,
-      clientId: selectedClientId || `cli-new-${Date.now()}`,
+      id: String(savedCard.id),
+      clientId: selectedClientId,
       clientName: clientNameInput.trim(),
       cin: cinInput.trim(),
-      accountId: `acc-new-${Date.now()}`,
+      accountId: String(accountDbId),
       accountNumber: accountNumberInput.trim(),
       cardNumberMasked: maskedNum,
       brand,
@@ -160,31 +204,13 @@ export const AddCardModal: React.FC<AddCardModalProps> = ({ onClose, defaultPosi
 
     setCards(prev => [newCard, ...prev]);
 
-    // Persist new card to backend API / MySQL database
-    apiService.createCard({
-      client_id: 1, // linked client ID or default
-      account_id: 1,
-      card_number_masked: maskedNum,
-      card_number_hash: cleanCardNum,
-      brand,
-      type: selectedType,
-      category,
-      issue_date: issueDate,
-      expiry_date: expiryDate,
-      status: 'En stock',
-      agency_id: 1,
-      cabinet_id: 1,
-      drawer_id: 1,
-      row_letter: rowLetter,
-      col_number: colNumber
-    });
-
     addAuditLog(
       'CREATE',
       'Réception de Carte',
       `Ajout d'une nouvelle carte ${selectedType} (${maskedNum}) pour le client ${clientNameInput} (CIN: ${cinInput}) rangée en Cabinet ${targetCabinet?.code} / Tiroir ${targetDrawer?.drawerNumber} / Position ${rowLetter}${colNumber}`
     );
 
+    setSaving(false);
     onClose();
   };
 
@@ -404,14 +430,20 @@ export const AddCardModal: React.FC<AddCardModalProps> = ({ onClose, defaultPosi
             </div>
 
             <div className="space-y-2">
+              {submitError && (
+                <div className="p-3 bg-rose-50 border border-rose-300 rounded-xl text-rose-700 font-semibold">
+                  Enregistrement en base de données refusé : {submitError}
+                </div>
+              )}
+
               <button
                 type="submit"
-                disabled={isPositionOccupied}
+                disabled={isPositionOccupied || saving}
                 className={`w-full py-3 font-bold text-white rounded-xl flex items-center justify-center gap-2 shadow-md transition-all ${
-                  isPositionOccupied ? 'bg-slate-400 cursor-not-allowed' : 'bg-atb-burgundy hover:bg-atb-burgundy-hover'
+                  isPositionOccupied || saving ? 'bg-slate-400 cursor-not-allowed' : 'bg-atb-burgundy hover:bg-atb-burgundy-hover'
                 }`}
               >
-                <CheckCircle2 className="w-4 h-4" /> Valider & Stocker la Carte
+                <CheckCircle2 className="w-4 h-4" /> {saving ? 'Enregistrement...' : 'Valider & Stocker la Carte'}
               </button>
 
               <button

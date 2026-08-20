@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { UserPlus, X, CheckCircle2 } from 'lucide-react';
-import { apiService } from '../../services/api';
+import { apiService, toBackendId } from '../../services/api';
 
 interface AddClientModalProps {
   onClose: () => void;
@@ -19,6 +19,8 @@ export const AddClientModal: React.FC<AddClientModalProps> = ({ onClose }) => {
   const [agencyId, setAgencyId] = useState(agencies[0]?.id || 'ag-1');
 
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
+  const [submitError, setSubmitError] = useState<string>('');
+  const [saving, setSaving] = useState(false);
 
   const validateForm = () => {
     const errs: { [key: string]: string } = {};
@@ -49,12 +51,48 @@ export const AddClientModal: React.FC<AddClientModalProps> = ({ onClose }) => {
     return Object.keys(errs).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateForm()) return;
 
     const targetAgency = agencies.find(a => a.id === agencyId);
-    const clientId = `cli-${Date.now()}`;
+
+    // Auto-generate RIB account for client
+    const randomRibNumber = `TN59 ${Math.floor(1000 + Math.random() * 9000)} ${Math.floor(1000 + Math.random() * 9000)} ${Math.floor(1000 + Math.random() * 9000)} ${Math.floor(1000 + Math.random() * 9000)} ${Math.floor(10 + Math.random() * 90)}`;
+    const openingDate = new Date().toISOString().slice(0, 10);
+
+    setSaving(true);
+    setSubmitError('');
+
+    let savedClient;
+    let savedAccount;
+    try {
+      // Store the client in MySQL first, then its RIB account, so both rows really exist.
+      savedClient = await apiService.createClient({
+        cin: cin.trim(),
+        first_name: firstName.trim(),
+        last_name: lastName.trim(),
+        phone: phone.trim(),
+        email: email.trim(),
+        address: address.trim() || 'Tunis, Tunisie',
+        agency_id: toBackendId(agencyId) ?? 1,
+        status: 'Actif'
+      });
+
+      savedAccount = await apiService.createAccount({
+        client_id: savedClient.id,
+        account_number: randomRibNumber,
+        currency: 'TND',
+        opening_date: openingDate,
+        status: 'Actif'
+      });
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Enregistrement impossible.');
+      setSaving(false);
+      return;
+    }
+
+    const clientId = String(savedClient.id);
 
     const newClient = {
       id: clientId,
@@ -71,34 +109,21 @@ export const AddClientModal: React.FC<AddClientModalProps> = ({ onClose }) => {
       createdAt: 'À l\'instant'
     };
 
-    // Auto-generate RIB account for client
-    const randomRibNumber = `TN59 ${Math.floor(1000 + Math.random() * 9000)} ${Math.floor(1000 + Math.random() * 9000)} ${Math.floor(1000 + Math.random() * 9000)} ${Math.floor(1000 + Math.random() * 9000)} ${Math.floor(10 + Math.random() * 90)}`;
-    
     const newAccount = {
-      id: `acc-${Date.now()}`,
+      id: String(savedAccount.id),
       clientId: clientId,
       accountNumber: randomRibNumber,
       currency: 'TND',
-      openingDate: new Date().toLocaleDateString('fr-FR'),
+      openingDate: openingDate,
       status: 'Actif' as const
     };
 
     setClients(prev => [...prev, newClient]);
     setAccounts(prev => [...prev, newAccount]);
 
-    // Send to PHP Backend API to store in MySQL database
-    apiService.createClient({
-      cin: cin.trim(),
-      firstName: firstName.trim(),
-      lastName: lastName.trim(),
-      phone: phone.trim(),
-      email: email.trim(),
-      address: address.trim() || 'Tunis, Tunisie',
-      agencyId: 1
-    });
-
     addAuditLog('CREATE', 'Gestion Clients & Comptes', `Création du nouveau client ${firstName} ${lastName} (CIN: ${cin}) avec Compte RIB: ${randomRibNumber}`);
 
+    setSaving(false);
     onClose();
   };
 
@@ -206,6 +231,12 @@ export const AddClientModal: React.FC<AddClientModalProps> = ({ onClose }) => {
             </select>
           </div>
 
+          {submitError && (
+            <div className="p-3 bg-rose-50 border border-rose-300 rounded-xl text-rose-700 font-semibold">
+              Enregistrement en base de données refusé : {submitError}
+            </div>
+          )}
+
           <div className="flex items-center justify-end gap-2 pt-4 border-t">
             <button
               type="button"
@@ -216,9 +247,10 @@ export const AddClientModal: React.FC<AddClientModalProps> = ({ onClose }) => {
             </button>
             <button
               type="submit"
-              className="px-5 py-2.5 font-bold text-white bg-atb-burgundy hover:bg-atb-burgundy-hover rounded-xl shadow flex items-center gap-1.5"
+              disabled={saving}
+              className="px-5 py-2.5 font-bold text-white bg-atb-burgundy hover:bg-atb-burgundy-hover rounded-xl shadow flex items-center gap-1.5 disabled:opacity-60"
             >
-              <CheckCircle2 className="w-4 h-4" /> Enregistrer le Client & Compte RIB
+              <CheckCircle2 className="w-4 h-4" /> {saving ? 'Enregistrement...' : 'Enregistrer le Client & Compte RIB'}
             </button>
           </div>
         </form>

@@ -1,3 +1,11 @@
 ﻿node_modules/
 dist/
 .env
+backend/storage/framework/cache/data/*
+!backend/storage/framework/cache/data/.gitkeep
+backend/storage/framework/views/*
+!backend/storage/framework/views/.gitkeep
+backend/storage/framework/sessions/*
+!backend/storage/framework/sessions/.gitkeep
+backend/storage/logs/*
+!backend/storage/logs/.gitkeep
